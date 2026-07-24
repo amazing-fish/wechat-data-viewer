@@ -1,5 +1,5 @@
 import { assertLocalMutationRequest } from "@/lib/local-request";
-import { getFileById } from "@/lib/wechat-index";
+import { getFileById } from "@/lib/storage-index";
 import { moveToViewerTrash } from "@/lib/viewer-trash";
 
 export const runtime = "nodejs";
@@ -27,7 +27,7 @@ export async function POST(request: Request) {
     const result = moveToViewerTrash(file);
     return Response.json({
       ok: true,
-      message: "文件已移出微信目录并放入工具回收区",
+      message: "文件已移出客户端目录并放入工具回收区",
       ...result,
     });
   } catch (error) {

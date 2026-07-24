@@ -3,7 +3,7 @@ import path from "node:path";
 import {
   assertSafeIndexedPath,
   type IndexedFile,
-} from "@/lib/wechat-index";
+} from "@/lib/storage-index";
 
 type ImageFormat = "jpeg" | "png" | "gif" | "webp";
 

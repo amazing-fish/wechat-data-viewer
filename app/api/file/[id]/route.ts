@@ -4,7 +4,7 @@ import path from "node:path";
 import {
   assertSafeIndexedPath,
   getFileById,
-} from "@/lib/wechat-index";
+} from "@/lib/storage-index";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

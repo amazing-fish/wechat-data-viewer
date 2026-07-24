@@ -59,12 +59,18 @@ async function waitForServer(baseUrl, child) {
   throw new Error("Timed out waiting for the local viewer server");
 }
 
-test("format recognition and recoverable-delete APIs enforce their safety contracts", async () => {
+test("WeChat and QQ indexing, format recognition, and recoverable delete enforce safety contracts", async () => {
   const temporaryRoot = mkdtempSync(path.join(tmpdir(), "wechat-viewer-test-"));
   const activeRoot = path.join(temporaryRoot, "active");
   const legacyRoot = path.join(temporaryRoot, "legacy");
+  const qqActiveRoot = path.join(temporaryRoot, "qq-active");
+  const qqSecondRoot = path.join(temporaryRoot, "qq-second");
+  const qqMissingLegacyRoot = path.join(temporaryRoot, "qq-missing-legacy");
+  const qqAccountRoot = path.join(qqActiveRoot, "123456789", "FileRecv");
   mkdirSync(activeRoot, { recursive: true });
   mkdirSync(legacyRoot, { recursive: true });
+  mkdirSync(qqAccountRoot, { recursive: true });
+  mkdirSync(qqSecondRoot, { recursive: true });
 
   const jpeg = Buffer.from([
     0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0xff,
@@ -74,10 +80,16 @@ test("format recognition and recoverable-delete APIs enforce their safety contra
   const unknownPath = path.join(activeRoot, "unknown.dat");
   const textPath = path.join(activeRoot, "remove-me.txt");
   const databasePath = path.join(activeRoot, "message.db");
+  const qqImagePath = path.join(qqAccountRoot, "qq-photo.jpg");
+  const qqTextPath = path.join(qqAccountRoot, "remove-qq.txt");
+  const qqSecondPath = path.join(qqSecondRoot, "second-root.txt");
   writeFileSync(recognizedPath, jpeg);
   writeFileSync(unknownPath, Buffer.from("not a standard image"));
   writeFileSync(textPath, "recoverable delete");
   writeFileSync(databasePath, "protected database");
+  writeFileSync(qqImagePath, jpeg);
+  writeFileSync(qqTextPath, "recoverable QQ delete");
+  writeFileSync(qqSecondPath, "second configured QQ root");
 
   const port = await availablePort();
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -90,6 +102,8 @@ test("format recognition and recoverable-delete APIs enforce their safety contra
         ...process.env,
         WECHAT_ACTIVE_ROOT: activeRoot,
         WECHAT_LEGACY_ROOT: legacyRoot,
+        QQ_ACTIVE_ROOTS: `${qqActiveRoot};${qqSecondRoot}`,
+        QQ_LEGACY_ROOTS: qqMissingLegacyRoot,
       },
       stdio: ["ignore", "ignore", "pipe"],
     },
@@ -102,7 +116,7 @@ test("format recognition and recoverable-delete APIs enforce their safety contra
   try {
     await waitForServer(baseUrl, child);
     const filesResponse = await fetch(
-      `${baseUrl}/api/files?source=all&pageSize=100`,
+      `${baseUrl}/api/files?product=wechat&source=all&pageSize=100`,
     );
     assert.equal(filesResponse.status, 200);
     const files = await filesResponse.json();
@@ -116,6 +130,33 @@ test("format recognition and recoverable-delete APIs enforce their safety contra
     assert.ok(unknown);
     assert.ok(text);
     assert.ok(database);
+
+    const qqSummaryResponse = await fetch(
+      `${baseUrl}/api/summary?product=qq&source=all`,
+    );
+    assert.equal(qqSummaryResponse.status, 200);
+    const qqSummary = await qqSummaryResponse.json();
+    assert.equal(qqSummary.viewFileCount, 3);
+    assert.equal(
+      qqSummary.roots.filter((root) => root.product === "qq").length,
+      3,
+    );
+    assert.equal(
+      qqSummary.roots.find((root) => root.id === "qq-legacy-1").exists,
+      false,
+    );
+
+    const qqFilesResponse = await fetch(
+      `${baseUrl}/api/files?product=qq&source=all&pageSize=100`,
+    );
+    assert.equal(qqFilesResponse.status, 200);
+    const qqFiles = await qqFilesResponse.json();
+    assert.equal(qqFiles.total, 3);
+    assert.equal(qqFiles.items.every((item) => item.product === "qq"), true);
+    const qqText = qqFiles.items.find((item) => item.name === "remove-qq.txt");
+    assert.ok(qqText);
+    assert.doesNotMatch(qqText.displayPath, /123456789/);
+    assert.match(qqText.displayPath, /QQ · 本机当前目录账号/);
 
     const probeResponse = await fetch(
       `${baseUrl}/api/media/${recognized.id}?probe=1`,
@@ -185,16 +226,40 @@ test("format recognition and recoverable-delete APIs enforce their safety contra
     assert.equal(existsSync(textPath), false);
 
     const trashRoot = path.join(temporaryRoot, ".wechat-data-viewer-trash");
-    const movedItems = readdirSync(path.join(trashRoot, "active"), {
+    const movedItems = readdirSync(
+      path.join(trashRoot, "wechat", "wechat-active"),
+      {
       withFileTypes: true,
-    });
+      },
+    );
     assert.equal(movedItems.length, 1);
-    const itemRoot = path.join(trashRoot, "active", movedItems[0].name);
+    const itemRoot = path.join(
+      trashRoot,
+      "wechat",
+      "wechat-active",
+      movedItems[0].name,
+    );
     assert.equal(readFileSync(path.join(itemRoot, "remove-me.txt"), "utf8"), "recoverable delete");
     const restore = JSON.parse(
       readFileSync(path.join(itemRoot, "restore.json"), "utf8"),
     );
     assert.equal(restore.originalPath, textPath);
+
+    const qqDeleteResponse = await fetch(`${baseUrl}/api/delete`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: baseUrl,
+      },
+      body: JSON.stringify({ id: qqText.id, confirmName: qqText.name }),
+    });
+    assert.equal(qqDeleteResponse.status, 200);
+    assert.equal(existsSync(qqTextPath), false);
+    const qqTrashItems = readdirSync(
+      path.join(trashRoot, "qq", "qq-active-1"),
+      { withFileTypes: true },
+    );
+    assert.equal(qqTrashItems.length, 1);
   } catch (error) {
     if (stderr) {
       throw new Error(`${error instanceof Error ? error.message : error}\n${stderr}`);
