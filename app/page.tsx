@@ -163,7 +163,7 @@ function formatCount(value: number) {
 }
 
 function sourceLabel(source: SourceKey) {
-  return source === "active" ? "D 盘当前数据" : "C 盘旧版数据";
+  return source === "active" ? "本机迁移后目录" : "本机迁移前目录";
 }
 
 export default function Home() {
@@ -389,7 +389,7 @@ export default function Home() {
         <div className="topbar-actions">
           <div className="privacy-pill">
             <span className="status-dot" />
-            仅限本机 · 不上传 · 删除前确认
+            仅限本机 · 不同步 · 删除前确认
           </div>
           <label
             className={`format-switch ${formatRecognitionEnabled ? "active" : ""}`}
@@ -425,9 +425,9 @@ export default function Home() {
           <p className="eyebrow">YOUR WECHAT ARCHIVE</p>
           <h2>知道空间花在哪里，也能找到每一个文件。</h2>
           <p className="hero-copy">
-            分类查看当前 D 盘数据和 C
-            盘旧版数据。支持预览、可恢复删除，以及识别内容本身已经是标准图片的
-            .dat 文件；不解密、不转换、不获取密钥。
+            只查看这台电脑迁移前后的两个已配置目录，不执行微信迁移、复制或同步。
+            支持预览、可恢复删除，以及识别内容本身已经是标准图片的 .dat
+            文件；不解密、不转换、不获取密钥。
           </p>
         </div>
         <div className="storage-visual" aria-label="微信数据总容量">
@@ -450,10 +450,11 @@ export default function Home() {
           </div>
           <div className="storage-legend">
             <span>
-              <i className="legend-dot active" /> D 盘 {formatBytes(activeBytes)}
+              <i className="legend-dot active" /> 迁移后目录{" "}
+              {formatBytes(activeBytes)}
             </span>
             <span>
-              <i className="legend-dot legacy" /> C 盘旧版{" "}
+              <i className="legend-dot legacy" /> 迁移前目录{" "}
               {formatBytes(legacyBytes)}
             </span>
           </div>
@@ -467,12 +468,12 @@ export default function Home() {
           <span>只读取名称、路径、大小和类型</span>
         </article>
         <article className="stat-card">
-          <p>D 盘当前数据</p>
+          <p>本机迁移后目录</p>
           <strong>{formatBytes(activeBytes)}</strong>
           <span>{formatCount(activeRoot?.fileCount ?? 0)} 个文件</span>
         </article>
         <article className="stat-card">
-          <p>C 盘旧版数据</p>
+          <p>本机迁移前目录</p>
           <strong>{formatBytes(legacyBytes)}</strong>
           <span>{formatCount(legacyRoot?.fileCount ?? 0)} 个文件</span>
         </article>
@@ -561,8 +562,8 @@ export default function Home() {
               }
               aria-label="数据源"
             >
-              <option value="active">D 盘当前数据</option>
-              <option value="legacy">C 盘旧版数据</option>
+              <option value="active">本机迁移后目录</option>
+              <option value="legacy">本机迁移前目录</option>
               <option value="all">全部数据源</option>
             </select>
             <select
@@ -646,7 +647,7 @@ export default function Home() {
                       <td className="size-cell">{formatBytes(file.bytes)}</td>
                       <td>
                         <span className={`source-tag ${file.source}`}>
-                          {file.source === "active" ? "D 当前" : "C 旧版"}
+                          {file.source === "active" ? "迁移后" : "迁移前"}
                         </span>
                       </td>
                       <td>

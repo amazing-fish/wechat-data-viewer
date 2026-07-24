@@ -67,14 +67,14 @@ const ROOTS: Array<{
 }> = [
   {
     source: "active",
-    label: "当前 D 盘数据",
+    label: "本机迁移后目录",
     path:
       process.env.WECHAT_ACTIVE_ROOT ??
       String.raw`D:\WeChatData\xwechat_files`,
   },
   {
     source: "legacy",
-    label: "C 盘旧版数据",
+    label: "本机迁移前目录",
     path:
       process.env.WECHAT_LEGACY_ROOT ??
       String.raw`C:\Users\Administrator\Documents\WeChat Files`,
@@ -166,7 +166,7 @@ function getPreviewKind(extension: string): PreviewKind {
 function safeDisplayPath(relativePath: string, source: SourceKey) {
   const parts = relativePath.split(path.sep);
   if (parts[0]?.toLowerCase().startsWith("wxid_")) {
-    parts[0] = source === "active" ? "当前账号" : "旧版账号";
+    parts[0] = source === "active" ? "迁移后账号" : "迁移前账号";
   }
   return parts.join(path.sep);
 }

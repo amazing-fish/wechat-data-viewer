@@ -68,3 +68,34 @@ test("browser UI exposes recoverable delete and format-only media recognition", 
     /node:crypto|node:child_process|node:process|node:vm|Transform/,
   );
 });
+
+test("migration labels stay host-specific and the WeChat DMCA inventory is complete", async () => {
+  const page = await read("app/page.tsx");
+  const indexer = await read("lib/wechat-index.ts");
+  const readme = await read("README.md");
+  const risk = await read("docs/DMCA-RISK.md");
+
+  assert.match(page, /本机迁移后目录/);
+  assert.match(page, /本机迁移前目录/);
+  assert.match(page, /不执行微信迁移、复制或同步/);
+  assert.match(indexer, /迁移后账号/);
+  assert.match(indexer, /迁移前账号/);
+  assert.match(readme, /不是微信迁移或同步产品/);
+  assert.match(readme, /不会触发迁移、复制或同步/);
+
+  for (const notice of [
+    "2026-01-08-tencent.md",
+    "2026-06-29-wechat.md",
+    "2026-07-07-wechat.md",
+    "2026-07-13-wechat.md",
+    "2026-07-13-wechat-2.md",
+    "2026-07-13-wechat-3.md",
+    "2026-07-13-wechat-4.md",
+  ]) {
+    assert.match(risk, new RegExp(notice.replaceAll(".", String.raw`\.`)));
+  }
+
+  assert.match(risk, /网络规模不能直接相加/);
+  assert.match(risk, /名称命中但不应泛化/);
+  assert.doesNotMatch(`${page}\n${indexer}`, /fetch\(["']https?:\/\//);
+});
