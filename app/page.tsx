@@ -2,7 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+type ProductKey = "wechat" | "qq";
 type SourceKey = "active" | "legacy";
+type Theme = "light" | "dark";
 type CategoryKey =
   | "video"
   | "document"
@@ -23,9 +25,12 @@ interface Aggregate {
 }
 
 interface RootSummary {
+  id: string;
+  product: ProductKey;
   source: SourceKey;
   label: string;
   path: string;
+  displayPath: string;
   exists: boolean;
   fileCount: number;
   bytes: number;
@@ -35,7 +40,11 @@ interface Summary {
   builtAt: string;
   totalFiles: number;
   totalBytes: number;
+  viewFileCount: number;
+  viewBytes: number;
   roots: RootSummary[];
+  products: Aggregate[];
+  sources: Aggregate[];
   categories: Aggregate[];
   extensions: Aggregate[];
   months: Aggregate[];
@@ -43,7 +52,10 @@ interface Summary {
 
 interface FileItem {
   id: string;
+  product: ProductKey;
   source: SourceKey;
+  rootId: string;
+  rootLabel: string;
   displayPath: string;
   name: string;
   extension: string;
@@ -112,7 +124,7 @@ const CATEGORY_META: Record<
     label: "加密媒体",
     short: "DAT",
     tone: "green",
-    description: "微信加密图片与附件容器",
+    description: "客户端媒体与附件容器",
   },
   archive: {
     label: "压缩包",
@@ -124,7 +136,7 @@ const CATEGORY_META: Record<
     label: "缓存",
     short: "TMP",
     tone: "gray",
-    description: "微信临时缓存",
+    description: "客户端临时缓存",
   },
   other: {
     label: "其他",
@@ -147,6 +159,12 @@ const CATEGORY_ORDER: CategoryKey[] = [
   "other",
 ];
 
+const THEME_STORAGE_KEY = "local-storage-viewer-theme";
+const PRODUCT_LABELS: Record<ProductKey, string> = {
+  wechat: "微信",
+  qq: "QQ",
+};
+
 function formatBytes(bytes: number) {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
   const units = ["B", "KB", "MB", "GB", "TB"];
@@ -162,14 +180,16 @@ function formatCount(value: number) {
   return new Intl.NumberFormat("zh-CN").format(value);
 }
 
-function sourceLabel(source: SourceKey) {
-  return source === "active" ? "本机迁移后目录" : "本机迁移前目录";
+function sourceLabel(product: ProductKey, source: SourceKey) {
+  if (source === "legacy") return "本机迁移前目录";
+  return product === "wechat" ? "本机迁移后目录" : "本机当前目录";
 }
 
 export default function Home() {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [filePage, setFilePage] = useState<FilePage | null>(null);
-  const [source, setSource] = useState<"all" | SourceKey>("active");
+  const [product, setProduct] = useState<"all" | ProductKey>("all");
+  const [source, setSource] = useState<"all" | SourceKey>("all");
   const [category, setCategory] = useState<"all" | CategoryKey>("all");
   const [month, setMonth] = useState("all");
   const [sort, setSort] = useState("sizeDesc");
@@ -188,6 +208,7 @@ export default function Home() {
   const [loadingFiles, setLoadingFiles] = useState(false);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
+  const [theme, setTheme] = useState<Theme>("light");
 
   const categoryMap = useMemo(
     () =>
@@ -200,28 +221,31 @@ export default function Home() {
     [summary],
   );
 
-  async function loadSummary(refresh = false) {
+  const loadSummary = useCallback(async (refresh = false) => {
     setScanning(true);
     setError("");
     try {
-      const response = await fetch(`/api/summary${refresh ? "?refresh=1" : ""}`);
+      const params = new URLSearchParams({ product, source });
+      if (refresh) params.set("refresh", "1");
+      const response = await fetch(`/api/summary?${params}`);
       const data = (await response.json()) as Summary & { error?: string };
-      if (!response.ok) throw new Error(data.error || "无法扫描微信数据");
+      if (!response.ok) throw new Error(data.error || "无法扫描本机数据");
       setSummary(data);
       return data;
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "无法扫描微信数据");
+      setError(reason instanceof Error ? reason.message : "无法扫描本机数据");
       return null;
     } finally {
       setScanning(false);
     }
-  }
+  }, [product, source]);
 
   const loadFiles = useCallback(async (targetPage: number) => {
     setLoadingFiles(true);
     setError("");
     try {
       const params = new URLSearchParams({
+        product,
         source,
         category,
         month,
@@ -240,11 +264,35 @@ export default function Home() {
     } finally {
       setLoadingFiles(false);
     }
-  }, [category, month, query, sort, source]);
+  }, [category, month, product, query, sort, source]);
 
   useEffect(() => {
     const timer = window.setTimeout(() => void loadSummary(), 0);
     return () => window.clearTimeout(timer);
+  }, [loadSummary]);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    const applyTheme = (next: Theme) => {
+      document.documentElement.dataset.theme = next;
+      document.documentElement.style.colorScheme = next;
+      setTheme(next);
+    };
+    const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+    applyTheme(
+      stored === "light" || stored === "dark"
+        ? stored
+        : mediaQuery.matches
+          ? "dark"
+          : "light",
+    );
+    const followSystemTheme = (event: MediaQueryListEvent) => {
+      if (!window.localStorage.getItem(THEME_STORAGE_KEY)) {
+        applyTheme(event.matches ? "dark" : "light");
+      }
+    };
+    mediaQuery.addEventListener("change", followSystemTheme);
+    return () => mediaQuery.removeEventListener("change", followSystemTheme);
   }, []);
 
   useEffect(() => {
@@ -361,10 +409,26 @@ export default function Home() {
     );
   }
 
-  const activeRoot = summary?.roots.find((root) => root.source === "active");
-  const legacyRoot = summary?.roots.find((root) => root.source === "legacy");
-  const activeBytes = activeRoot?.bytes ?? 0;
-  const legacyBytes = legacyRoot?.bytes ?? 0;
+  function toggleTheme() {
+    const next: Theme = theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    document.documentElement.style.colorScheme = next;
+    window.localStorage.setItem(THEME_STORAGE_KEY, next);
+    setTheme(next);
+  }
+
+  const productMap = new Map(
+    (summary?.products ?? []).map((item) => [item.name as ProductKey, item]),
+  );
+  const wechatStats = productMap.get("wechat");
+  const qqStats = productMap.get("qq");
+  const visibleRoots = (summary?.roots ?? []).filter(
+    (root) =>
+      (product === "all" || root.product === product) &&
+      (source === "all" || root.source === source),
+  );
+  const selectedRoot =
+    visibleRoots.find((root) => root.exists) ?? visibleRoots[0] ?? null;
   const formatProbe =
     selected && formatResult?.fileId === selected.id
       ? formatResult.probe
@@ -383,7 +447,7 @@ export default function Home() {
           </div>
           <div>
             <p className="eyebrow">LOCAL · CONTROLLED ACCESS</p>
-            <h1>微信数据柜</h1>
+            <h1>微信 / QQ 数据柜</h1>
           </div>
         </div>
         <div className="topbar-actions">
@@ -391,6 +455,16 @@ export default function Home() {
             <span className="status-dot" />
             仅限本机 · 不同步 · 删除前确认
           </div>
+          <button
+            className="theme-toggle"
+            type="button"
+            onClick={toggleTheme}
+            aria-label={`切换到${theme === "dark" ? "亮色" : "暗夜"}模式`}
+            title={`切换到${theme === "dark" ? "亮色" : "暗夜"}模式`}
+          >
+            <span aria-hidden="true">{theme === "dark" ? "☀" : "☾"}</span>
+            {theme === "dark" ? "亮色" : "暗夜"}
+          </button>
           <label
             className={`format-switch ${formatRecognitionEnabled ? "active" : ""}`}
             title="只校验 .dat 文件是否已经是标准图片；不修改任何字节"
@@ -422,22 +496,22 @@ export default function Home() {
 
       <section className="hero">
         <div>
-          <p className="eyebrow">YOUR WECHAT ARCHIVE</p>
+          <p className="eyebrow">YOUR LOCAL CHAT ARCHIVE</p>
           <h2>知道空间花在哪里，也能找到每一个文件。</h2>
           <p className="hero-copy">
-            只查看这台电脑迁移前后的两个已配置目录，不执行微信迁移、复制或同步。
-            支持预览、可恢复删除，以及识别内容本身已经是标准图片的 .dat
-            文件；不解密、不转换、不获取密钥。
+            只查看这台电脑已经配置的微信与 QQ 目录，不执行迁移、复制或同步。
+            支持按产品与数据源独立筛选、预览、可恢复删除，以及识别内容本身已经是
+            标准图片的 .dat 文件；不解密、不转换、不获取密钥。
           </p>
         </div>
-        <div className="storage-visual" aria-label="微信数据总容量">
+        <div className="storage-visual" aria-label="微信与 QQ 数据总容量">
           <div
             className="storage-ring"
             style={
               {
                 "--active-share": `${
                   summary?.totalBytes
-                    ? (activeBytes / summary.totalBytes) * 100
+                    ? ((wechatStats?.bytes ?? 0) / summary.totalBytes) * 100
                     : 0
                 }%`,
               } as React.CSSProperties
@@ -450,12 +524,12 @@ export default function Home() {
           </div>
           <div className="storage-legend">
             <span>
-              <i className="legend-dot active" /> 迁移后目录{" "}
-              {formatBytes(activeBytes)}
+              <i className="legend-dot active" /> 微信{" "}
+              {formatBytes(wechatStats?.bytes ?? 0)}
             </span>
             <span>
-              <i className="legend-dot legacy" /> 迁移前目录{" "}
-              {formatBytes(legacyBytes)}
+              <i className="legend-dot legacy" /> QQ{" "}
+              {formatBytes(qqStats?.bytes ?? 0)}
             </span>
           </div>
         </div>
@@ -463,19 +537,19 @@ export default function Home() {
 
       <section className="overview-grid">
         <article className="stat-card primary">
-          <p>索引文件</p>
-          <strong>{formatCount(summary?.totalFiles ?? 0)}</strong>
-          <span>只读取名称、路径、大小和类型</span>
+          <p>当前视图</p>
+          <strong>{formatCount(summary?.viewFileCount ?? 0)}</strong>
+          <span>{formatBytes(summary?.viewBytes ?? 0)} · 仅文件元数据</span>
         </article>
         <article className="stat-card">
-          <p>本机迁移后目录</p>
-          <strong>{formatBytes(activeBytes)}</strong>
-          <span>{formatCount(activeRoot?.fileCount ?? 0)} 个文件</span>
+          <p>微信</p>
+          <strong>{formatBytes(wechatStats?.bytes ?? 0)}</strong>
+          <span>{formatCount(wechatStats?.fileCount ?? 0)} 个文件</span>
         </article>
         <article className="stat-card">
-          <p>本机迁移前目录</p>
-          <strong>{formatBytes(legacyBytes)}</strong>
-          <span>{formatCount(legacyRoot?.fileCount ?? 0)} 个文件</span>
+          <p>QQ</p>
+          <strong>{formatBytes(qqStats?.bytes ?? 0)}</strong>
+          <span>{formatCount(qqStats?.fileCount ?? 0)} 个文件</span>
         </article>
         <article className="stat-card">
           <p>索引更新时间</p>
@@ -509,8 +583,8 @@ export default function Home() {
             {CATEGORY_ORDER.map((key) => {
               const meta = CATEGORY_META[key];
               const aggregate = categoryMap.get(key);
-              const percentage = summary?.totalBytes
-                ? ((aggregate?.bytes ?? 0) / summary.totalBytes) * 100
+              const percentage = summary?.viewBytes
+                ? ((aggregate?.bytes ?? 0) / summary.viewBytes) * 100
                 : 0;
               return (
                 <button
@@ -534,8 +608,15 @@ export default function Home() {
             })}
           </div>
           <div className="root-note">
-            <span>数据源</span>
-            <code title={activeRoot?.path}>{activeRoot?.path ?? "正在读取…"}</code>
+            <span>
+              数据源 · {visibleRoots.filter((root) => root.exists).length}/
+              {visibleRoots.length} 可用
+            </span>
+            <code title={selectedRoot?.displayPath}>
+              {selectedRoot
+                ? `${selectedRoot.label} · ${selectedRoot.exists ? "可用" : "未找到"}`
+                : "没有配置匹配目录"}
+            </code>
           </div>
         </aside>
 
@@ -547,7 +628,7 @@ export default function Home() {
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="搜索文件名、扩展名或路径…"
-                aria-label="搜索微信文件"
+                aria-label="搜索微信或 QQ 文件"
               />
               {query && (
                 <button onClick={() => setQuery("")} aria-label="清除搜索">
@@ -556,13 +637,24 @@ export default function Home() {
               )}
             </div>
             <select
+              value={product}
+              onChange={(event) =>
+                setProduct(event.target.value as "all" | ProductKey)
+              }
+              aria-label="产品"
+            >
+              <option value="all">微信 + QQ</option>
+              <option value="wechat">仅微信</option>
+              <option value="qq">仅 QQ</option>
+            </select>
+            <select
               value={source}
               onChange={(event) =>
                 setSource(event.target.value as "all" | SourceKey)
               }
               aria-label="数据源"
             >
-              <option value="active">本机迁移后目录</option>
+              <option value="active">本机当前 / 迁移后目录</option>
               <option value="legacy">本机迁移前目录</option>
               <option value="all">全部数据源</option>
             </select>
@@ -647,7 +739,11 @@ export default function Home() {
                       <td className="size-cell">{formatBytes(file.bytes)}</td>
                       <td>
                         <span className={`source-tag ${file.source}`}>
-                          {file.source === "active" ? "迁移后" : "迁移前"}
+                          {PRODUCT_LABELS[file.product]} ·{" "}
+                          {sourceLabel(file.product, file.source).replace(
+                            "本机",
+                            "",
+                          )}
                         </span>
                       </td>
                       <td>
@@ -669,7 +765,7 @@ export default function Home() {
                             title={
                               file.category === "database"
                                 ? "数据库文件受保护，不能删除"
-                                : "移出微信目录并放入工具回收区"
+                                : "移出客户端目录并放入工具回收区"
                             }
                             onClick={() => setPendingDelete(file)}
                           >
@@ -814,7 +910,7 @@ export default function Home() {
                     {selected.category === "database" ||
                     selected.category === "encrypted"
                       ? selected.category === "database"
-                        ? "这是微信数据库。查看器不会读取正文、提取数据库密钥或允许删除。"
+                        ? `这是${PRODUCT_LABELS[selected.product]}数据库。查看器不会读取正文、提取数据库密钥或允许删除。`
                         : formatRecognitionEnabled && formatProbe
                           ? formatProbe.reason
                           : "这是 .dat 媒体。开启页面顶部的“媒体格式识别”后，只检查它是否已经是标准图片。"
@@ -839,7 +935,10 @@ export default function Home() {
               </div>
               <div>
                 <dt>来源</dt>
-                <dd>{sourceLabel(selected.source)}</dd>
+                <dd>
+                  {PRODUCT_LABELS[selected.product]} ·{" "}
+                  {sourceLabel(selected.product, selected.source)}
+                </dd>
               </div>
               <div className="full-row">
                 <dt>相对路径</dt>
@@ -894,9 +993,9 @@ export default function Home() {
               <p className="eyebrow">RECOVERABLE DELETE</p>
               <h3 id="delete-title">确认删除这个文件？</h3>
               <p id="delete-description">
-                文件会移出微信目录，放入同一磁盘的
+                文件会移出{PRODUCT_LABELS[pendingDelete.product]}目录，放入同一磁盘的
                 <code>.wechat-data-viewer-trash</code>
-                工具回收区。微信将无法继续读取它，但仍可手动恢复；此操作不会立即释放磁盘空间。
+                工具回收区。对应客户端将无法继续读取它，但仍可手动恢复；此操作不会立即释放磁盘空间。
               </p>
               <strong className="delete-filename">{pendingDelete.name}</strong>
               <div className="confirm-actions">
@@ -924,7 +1023,7 @@ export default function Home() {
         <div className="initial-loader" role="status">
           <span />
           <strong>正在建立本地索引</strong>
-          <p>首次扫描约 69,000 个文件，需要几秒钟。</p>
+          <p>首次扫描已配置的微信与 QQ 目录，可能需要几秒钟。</p>
         </div>
       )}
       {toast && <div className="toast">{toast}</div>}

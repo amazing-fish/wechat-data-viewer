@@ -9,18 +9,19 @@ import {
   assertSafeIndexedPath,
   invalidateIndex,
   type IndexedFile,
-} from "@/lib/wechat-index";
+} from "@/lib/storage-index";
 
 export function moveToViewerTrash(file: IndexedFile) {
   if (file.category === "database") {
-    throw new Error("为避免损坏微信账号，数据库及其日志文件不允许删除");
+    throw new Error("为避免损坏客户端账号，数据库及其日志文件不允许删除");
   }
 
   const originalPath = assertSafeIndexedPath(file);
   const trashRoot = path.join(path.dirname(file.root), ".wechat-data-viewer-trash");
   const itemRoot = path.join(
     trashRoot,
-    file.source,
+    file.product,
+    file.rootId,
     `${new Date().toISOString().replaceAll(":", "-")}-${file.id}`,
   );
   const targetPath = path.join(itemRoot, file.name);
@@ -34,7 +35,9 @@ export function moveToViewerTrash(file: IndexedFile) {
         {
           originalPath,
           movedAt: new Date().toISOString(),
+          product: file.product,
           source: file.source,
+          rootId: file.rootId,
           size: file.bytes,
         },
         null,

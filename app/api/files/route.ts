@@ -1,4 +1,4 @@
-import { queryFiles } from "@/lib/wechat-index";
+import { queryFiles } from "@/lib/storage-index";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,6 +14,7 @@ export async function GET(request: Request) {
   try {
     return Response.json(
       queryFiles({
+        product: url.searchParams.get("product") ?? "all",
         source: url.searchParams.get("source") ?? "active",
         category: url.searchParams.get("category") ?? "all",
         month: url.searchParams.get("month") ?? "all",

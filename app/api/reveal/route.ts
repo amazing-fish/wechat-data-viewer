@@ -2,7 +2,7 @@ import { spawn } from "node:child_process";
 import {
   assertSafeIndexedPath,
   getFileById,
-} from "@/lib/wechat-index";
+} from "@/lib/storage-index";
 import { assertLocalMutationRequest } from "@/lib/local-request";
 
 export const runtime = "nodejs";

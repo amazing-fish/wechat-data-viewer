@@ -23,7 +23,7 @@ test("local viewer binds only to loopback", async () => {
 });
 
 test("file access and mutations are restricted to indexed local files", async () => {
-  const indexer = await read("lib/wechat-index.ts");
+  const indexer = await read("lib/storage-index.ts");
   const routes = [
     await read("app/api/summary/route.ts"),
     await read("app/api/files/route.ts"),
@@ -36,7 +36,7 @@ test("file access and mutations are restricted to indexed local files", async ()
   const trash = await read("lib/viewer-trash.ts");
 
   assert.match(indexer, /assertSafeIndexedPath/);
-  assert.match(indexer, /outside the configured WeChat root/);
+  assert.match(indexer, /outside the configured storage root/);
   assert.match(routes, /assertSafeIndexedPath|moveToViewerTrash/);
   assert.match(localRequest, /originUrl\.host !== host/);
   assert.match(trash, /file\.category === "database"/);
@@ -53,7 +53,7 @@ test("browser UI exposes recoverable delete and format-only media recognition", 
   const media = await read("lib/media-format.ts");
   const mediaRoute = await read("app/api/media/[id]/route.ts");
 
-  assert.match(page, /微信数据柜/);
+  assert.match(page, /微信 \/ QQ 数据柜/);
   assert.match(page, /在资源管理器中定位/);
   assert.match(page, /媒体格式识别/);
   assert.match(page, /确认删除/);
@@ -71,16 +71,22 @@ test("browser UI exposes recoverable delete and format-only media recognition", 
 
 test("migration labels stay host-specific and the WeChat DMCA inventory is complete", async () => {
   const page = await read("app/page.tsx");
-  const indexer = await read("lib/wechat-index.ts");
+  const sources = [
+    await read("lib/storage-sources/index.ts"),
+    await read("lib/storage-sources/wechat.ts"),
+    await read("lib/storage-sources/qq.ts"),
+  ].join("\n");
   const readme = await read("README.md");
   const risk = await read("docs/DMCA-RISK.md");
 
   assert.match(page, /本机迁移后目录/);
   assert.match(page, /本机迁移前目录/);
-  assert.match(page, /不执行微信迁移、复制或同步/);
-  assert.match(indexer, /迁移后账号/);
-  assert.match(indexer, /迁移前账号/);
-  assert.match(readme, /不是微信迁移或同步产品/);
+  assert.match(page, /不执行迁移、复制或同步/);
+  assert.match(sources, /微信 · 本机迁移后目录/);
+  assert.match(sources, /"本机当前目录"/);
+  assert.match(sources, /label: `QQ · \$\{stageLabel\}/);
+  assert.match(sources, /账号/);
+  assert.match(readme, /不是微信或 QQ 的迁移、同步产品/);
   assert.match(readme, /不会触发迁移、复制或同步/);
 
   for (const notice of [
@@ -97,5 +103,45 @@ test("migration labels stay host-specific and the WeChat DMCA inventory is compl
 
   assert.match(risk, /网络规模不能直接相加/);
   assert.match(risk, /名称命中但不应泛化/);
-  assert.doesNotMatch(`${page}\n${indexer}`, /fetch\(["']https?:\/\//);
+  assert.doesNotMatch(`${page}\n${sources}`, /fetch\(["']https?:\/\//);
+});
+
+test("dark mode follows the operating system and stores only a browser preference", async () => {
+  const layout = await read("app/layout.tsx");
+  const page = await read("app/page.tsx");
+  const css = await read("app/globals.css");
+
+  assert.match(layout, /prefers-color-scheme: dark/);
+  assert.match(layout, /local-storage-viewer-theme/);
+  assert.match(layout, /document\.documentElement\.dataset\.theme/);
+  assert.match(page, /window\.localStorage\.setItem\(THEME_STORAGE_KEY/);
+  assert.match(page, /切换到.*暗夜.*模式/);
+  assert.match(page, /切换到.*亮色.*模式/);
+  assert.match(css, /html\[data-theme="dark"\]/);
+  assert.match(css, /\[data-theme="dark"\] \.confirm-dialog/);
+  assert.match(css, /\[data-theme="dark"\] \.initial-loader/);
+});
+
+test("WeChat and QQ use separate root adapters with independent product filters", async () => {
+  const qq = await read("lib/storage-sources/qq.ts");
+  const wechat = await read("lib/storage-sources/wechat.ts");
+  const indexer = await read("lib/storage-index.ts");
+  const filesRoute = await read("app/api/files/route.ts");
+  const summaryRoute = await read("app/api/summary/route.ts");
+  const page = await read("app/page.tsx");
+
+  assert.match(qq, /QQ_ACTIVE_ROOTS/);
+  assert.match(qq, /QQ_LEGACY_ROOTS/);
+  assert.match(qq, /\.split\(";"\)/);
+  assert.match(wechat, /WECHAT_ACTIVE_ROOT/);
+  assert.match(wechat, /WECHAT_LEGACY_ROOT/);
+  assert.match(indexer, /options\.product !== "all"/);
+  assert.match(filesRoute, /searchParams\.get\("product"\)/);
+  assert.match(summaryRoute, /searchParams\.get\("product"\)/);
+  assert.match(page, /aria-label="产品"/);
+  assert.match(page, /微信 \+ QQ/);
+  assert.doesNotMatch(
+    `${qq}\n${wechat}\n${indexer}`,
+    /node:child_process|process memory|decrypt|解密|密钥提取/i,
+  );
 });
